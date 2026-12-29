@@ -183,32 +183,11 @@ export default function AssistantApp() {
 
   const toastIdRef = useRef(0);
   const bootstrappedRef = useRef(false);
-  const cameraVideoRef = useRef<HTMLVideoElement | null>(null);
-  const cameraCanvasRef = useRef<HTMLCanvasElement | null>(null);
-  const cameraStreamRef = useRef<MediaStream | null>(null);
-  const [cameraActive, setCameraActive] = useState(false);
   const assistantName = privacyMode ? "Wanda" : "Vision";
 
   const updatePrivacyMode = useCallback((enabled: boolean) => {
     privacyModeRef.current = enabled;
     setPrivacyMode(enabled);
-  }, []);
-
-  const captureCameraFrame = useCallback(() => {
-    const video = cameraVideoRef.current;
-    const canvas = cameraCanvasRef.current;
-    if (!video || !canvas || video.readyState < 2) return "";
-    const width = Math.min(640, video.videoWidth || 640);
-    const height = Math.max(
-      1,
-      Math.round((video.videoHeight || 480) * (width / (video.videoWidth || 640))),
-    );
-    canvas.width = width;
-    canvas.height = height;
-    const context = canvas.getContext("2d");
-    if (!context) return "";
-    context.drawImage(video, 0, 0, width, height);
-    return canvas.toDataURL("image/jpeg", 0.72);
   }, []);
 
   const notify = useCallback((kind: "success" | "error", message: string) => {
@@ -359,38 +338,6 @@ export default function AssistantApp() {
   const socketConnected = useAssistantSocket(handleEvent);
 
   const mountedRef = useRef(true);
-  useEffect(() => {
-    if (stage !== "main") return;
-    if (!navigator.mediaDevices?.getUserMedia) return;
-
-    let cancelled = false;
-    void navigator.mediaDevices
-      .getUserMedia({
-        video: { facingMode: "user", width: { ideal: 640 }, height: { ideal: 480 } },
-        audio: false,
-      })
-      .then((stream) => {
-        if (cancelled) {
-          stream.getTracks().forEach((track) => track.stop());
-          return;
-        }
-        cameraStreamRef.current = stream;
-        if (cameraVideoRef.current) {
-          cameraVideoRef.current.srcObject = stream;
-          void cameraVideoRef.current.play().catch(() => {});
-        }
-        setCameraActive(true);
-      })
-      .catch(() => setCameraActive(false));
-
-    return () => {
-      cancelled = true;
-      cameraStreamRef.current?.getTracks().forEach((track) => track.stop());
-      cameraStreamRef.current = null;
-      setCameraActive(false);
-    };
-  }, [stage]);
-
   useEffect(() => {
     mountedRef.current = true;
     return () => {
@@ -553,10 +500,7 @@ export default function AssistantApp() {
       const epoch = stopEpochRef.current;
 
       try {
-        const result = await api.chat.send(
-          text,
-          imageData || captureCameraFrame(),
-        );
+        const result = await api.chat.send(text, imageData);
         if (stopEpochRef.current !== epoch) return;
         if (result.stopped) {
           stopAssistantAudio();
@@ -589,7 +533,6 @@ export default function AssistantApp() {
       speakReply,
       stopAll,
       updatePrivacyMode,
-      captureCameraFrame,
     ],
   );
 
@@ -615,7 +558,7 @@ export default function AssistantApp() {
     const epoch = stopEpochRef.current;
 
     try {
-      const result = await api.chat.voice(captureCameraFrame());
+      const result = await api.chat.voice();
       if (stopEpochRef.current !== epoch) return;
       if (result.stopped) {
         stopAssistantAudio();
@@ -646,7 +589,6 @@ export default function AssistantApp() {
   }, [
     appendMessage,
     busy,
-    captureCameraFrame,
     notify,
     socketConnected,
     speakReply,
@@ -754,33 +696,6 @@ export default function AssistantApp() {
 
   return (
     <>
-      {stage === "main" && (
-        <>
-          <video
-            ref={cameraVideoRef}
-            muted
-            playsInline
-            aria-label="Live camera preview"
-            style={{
-              position: "fixed",
-              right: 16,
-              bottom: 16,
-              width: 160,
-              height: 120,
-              objectFit: "cover",
-              borderRadius: 16,
-              border: cameraActive
-                ? "2px solid rgba(95, 255, 180, 0.75)"
-                : "2px solid rgba(255, 255, 255, 0.2)",
-              zIndex: 40,
-              opacity: cameraActive ? 0.82 : 0,
-              pointerEvents: "none",
-              transform: "scaleX(-1)",
-            }}
-          />
-          <canvas ref={cameraCanvasRef} hidden />
-        </>
-      )}
       {stage !== "main" ? (
         <StartScreen
           stage={stage}
